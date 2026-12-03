@@ -1,9 +1,16 @@
 package echo.music.iad1tya.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -41,6 +48,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -111,6 +119,8 @@ import echo.music.iad1tya.constants.GridThumbnailHeight
 import echo.music.iad1tya.constants.InnerTubeCookieKey
 import echo.music.iad1tya.constants.ListItemHeight
 import echo.music.iad1tya.constants.ListThumbnailSize
+import echo.music.iad1tya.constants.LiquidGlassGlobalEnabledKey
+import echo.music.iad1tya.constants.LiquidGlassSurfaceOpacityKey
 import echo.music.iad1tya.constants.RandomizeHomeOrderKey
 import echo.music.iad1tya.constants.ShowHomeCommunityKey
 import echo.music.iad1tya.constants.ShowHomeHeroCarouselKey
@@ -161,6 +171,7 @@ import echo.music.iad1tya.viewmodels.CommunityPlaylistItem
 import echo.music.iad1tya.viewmodels.HomeViewModel
 import echo.music.iad1tya.viewmodels.PodcastsViewModel
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -203,6 +214,132 @@ sealed class HomeSection(val id: String, val baseWeight: Int) {
   data object MoodAndGenres : HomeSection("mood_and_genres", 5)
 }
 
+// ZW MUSIC: lightweight glass-style home surfaces. The existing app backdrop
+// remains responsible for real blur in components that support it.
+private fun Modifier.zwHomeGlass(
+  enabled: Boolean,
+  accent: Color,
+  surface: Color,
+  opacity: Float,
+  shape: RoundedCornerShape = RoundedCornerShape(20.dp),
+): Modifier {
+  if (!enabled) return this
+  val tint = opacity.coerceIn(0f, 1f)
+  return clip(shape)
+    .background(
+      Brush.linearGradient(
+        listOf(accent.copy(alpha = tint * 0.65f), surface.copy(alpha = 0.50f),
+          accent.copy(alpha = tint * 0.18f)),
+      ),
+    )
+    .border(1.dp, accent.copy(alpha = tint * 0.65f), shape)
+}
+
+@Composable
+private fun ZWHomeWelcome(
+  glassEnabled: Boolean,
+  glassOpacity: Float,
+  trackTitle: String?,
+  isPlaying: Boolean,
+  isRandomizing: Boolean,
+  onSurprise: () -> Unit,
+) {
+  val colors = MaterialTheme.colorScheme
+  val shape = RoundedCornerShape(28.dp)
+  val panel = if (glassEnabled) {
+    Modifier.zwHomeGlass(true, colors.primary, colors.surfaceContainer, glassOpacity, shape)
+  } else {
+    Modifier.clip(shape).background(colors.surfaceContainer)
+  }
+
+  Column(
+    modifier = Modifier.fillMaxWidth()
+      .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+      .padding(horizontal = 16.dp, vertical = 12.dp)
+      .then(panel)
+      .padding(20.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Text(
+      text = "ZW MUSIC  /  YOUR SOUND",
+      color = colors.primary,
+      style = MaterialTheme.typography.labelLarge,
+      fontWeight = FontWeight.Bold,
+    )
+    Text(
+      text = "Feel every beat.",
+      style = MaterialTheme.typography.headlineLarge,
+      color = colors.onSurface,
+      fontWeight = FontWeight.Bold,
+    )
+    Text(
+      text = "Your music. Your mood. Your world.",
+      style = MaterialTheme.typography.bodyMedium,
+      color = colors.onSurfaceVariant,
+    )
+
+    // Decorative playback indicator, not an audio amplitude visualizer.
+    val phase = if (isPlaying) {
+      val transition = rememberInfiniteTransition(label = "zwHomeWave")
+      val animatedPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
+        label = "zwWavePhase",
+      )
+      animatedPhase
+    } else 0f
+
+    Row(
+      modifier = Modifier.fillMaxWidth().height(48.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      repeat(24) { index ->
+        val wave = ((sin((phase + index * 0.83f).toDouble()) + 1.0) / 2.0).toFloat()
+        val barHeight = if (isPlaying) 8f + wave * 38f else 8f + wave * 15f
+        Box(
+          modifier = Modifier.weight(1f).height(barHeight.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(colors.primary.copy(alpha = if (isPlaying) 0.85f else 0.40f)),
+        )
+      }
+    }
+
+    if (!trackTitle.isNullOrBlank()) {
+      Text(
+        text = if (isPlaying) "NOW PLAYING" else "CURRENT TRACK",
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.primary,
+      )
+      Text(
+        text = trackTitle,
+        style = MaterialTheme.typography.titleMedium,
+        color = colors.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+
+    Button(onClick = onSurprise, enabled = !isRandomizing) {
+      if (isRandomizing) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(18.dp),
+          strokeWidth = 2.dp,
+        )
+      } else {
+        Icon(
+          painter = painterResource(R.drawable.shuffle),
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+      Spacer(Modifier.width(8.dp))
+      Text(text = stringResource(R.string.home_surprise_me))
+    }
+  }
+}
+
 @Composable
 fun CommunityPlaylistCard(
   item: CommunityPlaylistItem,
@@ -214,9 +351,14 @@ fun CommunityPlaylistCard(
   val playerConnection = LocalPlayerConnection.current
   val scope = rememberCoroutineScope()
   val isDark = isSystemInDarkTheme()
+  val glassEnabled by rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = true)
+  val glassOpacity by rememberPreference(LiquidGlassSurfaceOpacityKey, defaultValue = 0.4f)
+  val colors = MaterialTheme.colorScheme
 
   val containerColor =
-    if (isDark) {
+    if (glassEnabled) {
+      Color.Transparent
+    } else if (isDark) {
       MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp)
     } else {
       MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -226,7 +368,9 @@ fun CommunityPlaylistCard(
   val isBookmarked = dbPlaylist?.playlist?.bookmarkedAt != null
 
   Card(
-    modifier = modifier.width(320.dp).height(420.dp),
+    modifier = modifier.width(320.dp).height(420.dp)
+      .zwHomeGlass(glassEnabled, colors.primary, colors.surfaceContainer, glassOpacity,
+        RoundedCornerShape(28.dp)),
     colors = CardDefaults.cardColors(containerColor = containerColor),
     shape = RoundedCornerShape(28.dp),
     onClick = onClick,
@@ -331,12 +475,12 @@ fun CommunityPlaylistCard(
             item.playlist.playEndpoint?.let { playerConnection?.playQueue(YouTubeQueue(it)) }
           },
           modifier =
-            Modifier.size(48.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape),
+            Modifier.size(48.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
         ) {
           Icon(
             painter = painterResource(R.drawable.ic_widget_play),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.surface,
+            tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(24.dp),
           )
         }
@@ -445,6 +589,13 @@ fun HomeScreen(
 
   val isPlaying by playerConnection.isEffectivelyPlaying.collectAsState()
   val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+  val glassEnabled by rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = true)
+  val glassOpacity by rememberPreference(LiquidGlassSurfaceOpacityKey, defaultValue = 0.4f)
+  val homeAccent = MaterialTheme.colorScheme.primary
+  val homeSurface = MaterialTheme.colorScheme.surfaceContainer
+  val homeRowColor = if (glassEnabled) {
+    homeAccent.copy(alpha = glassOpacity.coerceIn(0f, 1f) * 0.20f)
+  } else Color.Transparent
 
   val quickPicks by viewModel.quickPicks.collectAsState()
   val heroSongs by viewModel.heroSongs.collectAsState()
@@ -664,10 +815,12 @@ fun HomeScreen(
       thumbnailRatio = 1f,
       forceCrop = true,
       modifier =
-        Modifier.combinedClickable(
-          onClick = { openYtItem(item) },
-          onLongClick = { showYtItemMenu(item) },
-        ),
+        Modifier.zwHomeGlass(glassEnabled, homeAccent, homeSurface, glassOpacity)
+          .combinedClickable(
+            onClick = { openYtItem(item) },
+            onLongClick = { showYtItemMenu(item) },
+          )
+          .padding(if (glassEnabled) 4.dp else 0.dp),
     )
   }
 
@@ -836,8 +989,19 @@ fun HomeScreen(
         modifier = Modifier.hapticScrollEdge(lazylistState),
         contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
       ) {
-        // No greeting header: Home opens on its filters, as YouTube Music does, with "Surprise me"
-        // as the first of them.
+        // Keep category-specific pages unchanged; the ZW welcome lives on main Home.
+        if (selectedChip == null && !isPodcastPage) {
+          item(key = "zw_home_welcome") {
+            ZWHomeWelcome(
+              glassEnabled = glassEnabled,
+              glassOpacity = glassOpacity,
+              trackTitle = mediaMetadata?.title,
+              isPlaying = isPlaying,
+              isRandomizing = isRandomizing,
+              onSurprise = surpriseMe,
+            )
+          }
+        }
         item(key = "home_chips") {
           ChipsRow(
             chips =
@@ -856,7 +1020,7 @@ fun HomeScreen(
                 modifier =
                   Modifier.size(32.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(if (glassEnabled) homeRowColor else homeSurface)
                     .clickable(enabled = !isRandomizing, onClick = surpriseMe),
               ) {
                 if (isRandomizing) {
@@ -1034,7 +1198,8 @@ fun HomeScreen(
                           Modifier.fillMaxSize()
                             .maskClip(MaterialTheme.shapes.extraLarge)
                             .maskBorder(
-                              BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                              BorderStroke(1.dp, if (glassEnabled) homeAccent.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.outlineVariant),
                               MaterialTheme.shapes.extraLarge,
                             )
                             .focusable()
@@ -1106,7 +1271,7 @@ fun HomeScreen(
                               Modifier.align(Alignment.TopEnd)
                                 .padding(12.dp)
                                 .size(32.dp)
-                                .background(MaterialTheme.colorScheme.onSurface, CircleShape),
+                                .background(homeAccent, CircleShape),
                             contentAlignment = Alignment.Center,
                           ) {
                             Icon(
@@ -1118,7 +1283,11 @@ fun HomeScreen(
                           }
                         }
 
-                        Column(modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                        Column(
+                          modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp)
+                            .zwHomeGlass(glassEnabled, homeAccent, Color.Black, glassOpacity)
+                            .padding(if (glassEnabled) 12.dp else 4.dp),
+                        ) {
                           Text(
                             text = song.title,
                             style =
@@ -1283,7 +1452,7 @@ fun HomeScreen(
                           isActive = song!!.id == mediaMetadata?.id,
                           isPlaying = isPlaying,
                           isSwipeable = false,
-                          color = Color.Transparent,
+                          color = homeRowColor,
                           shape = RoundedCornerShape(12.dp),
                           trailingContent = {
                             IconButton(
@@ -1478,9 +1647,8 @@ fun HomeScreen(
                           isActive = song.id == mediaMetadata?.id,
                           isPlaying = isPlaying,
                           isSwipeable = false,
-                          // Rows on the background, as on YouTube Music: a filled block with
-                          // dividers made the list heavier than the covers around it.
-                          color = Color.Transparent,
+                          // A subtle accent tint when the global glass setting is enabled.
+                          color = homeRowColor,
                           shape = RoundedCornerShape(12.dp),
                           trailingContent = {
                             IconButton(
@@ -1600,7 +1768,7 @@ fun HomeScreen(
                         .width(300.dp)
                         .height(360.dp)
                         .clip(MaterialTheme.shapes.extraLarge)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(if (glassEnabled) homeRowColor else MaterialTheme.colorScheme.surfaceVariant),
                   )
                 }
               }
