@@ -511,12 +511,102 @@ class MainActivity : ComponentActivity() {
     }
 
     setContent {
-      echomusicApp(
-        playerConnection = playerConnection,
-        database = database,
-        downloadUtil = downloadUtil,
-        syncUtils = syncUtils,
+      // Keep the intro once per activity instance, including configuration changes.
+      var showZwIntro by rememberSaveable { mutableStateOf(true) }
+      LaunchedEffect(Unit) {
+        if (showZwIntro) {
+          delay(1400L)
+          showZwIntro = false
+        }
+      }
+      if (showZwIntro) {
+        ZWMusicIntro()
+      } else {
+        echomusicApp(
+          playerConnection = playerConnection,
+          database = database,
+          downloadUtil = downloadUtil,
+          syncUtils = syncUtils,
+        )
+      }
+    }
+  }
+
+  @Composable
+  private fun ZWMusicIntro() {
+    val (selectedAccentInt) =
+      rememberPreference(SelectedThemeColorKey, defaultValue = DefaultThemeColor.toArgb())
+    val accent = Color(selectedAccentInt)
+    val transition = rememberInfiniteTransition(label = "ZWIntro")
+    val pulse by transition.animateFloat(
+      initialValue = 0.88f,
+      targetValue = 1.05f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(700, easing = FastOutSlowInEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "ZWLogoPulse",
+    )
+    val shape = RoundedCornerShape(36.dp)
+    Box(
+      modifier = Modifier.fillMaxSize().background(Color.Black),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier = Modifier.size(290.dp).background(
+          brush = Brush.radialGradient(listOf(accent.copy(alpha = 0.24f), Color.Transparent)),
+          shape = CircleShape,
+        ),
       )
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+          modifier = Modifier.size(122.dp)
+            .graphicsLayer { scaleX = pulse; scaleY = pulse }
+            .background(
+              brush = Brush.linearGradient(listOf(accent.copy(alpha = 0.32f), Color(0xFF161616))),
+              shape = shape,
+            )
+            .border(1.dp, accent.copy(alpha = 0.75f), shape),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "ZW",
+            color = Color.White,
+            fontFamily = echo.music.iad1tya.ui.theme.OutfitFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 46.sp,
+            letterSpacing = 2.sp,
+          )
+        }
+        Text(
+          text = "M U S I C",
+          modifier = Modifier.padding(top = 20.dp),
+          color = Color.White,
+          fontFamily = echo.music.iad1tya.ui.theme.OutfitFontFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = 22.sp,
+        )
+        Row(
+          modifier = Modifier.padding(top = 20.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          listOf(9, 17, 28, 14, 34, 20, 12).forEachIndexed { index, height ->
+            val factor = if (index % 2 == 0) pulse else 2f - pulse
+            Box(
+              modifier = Modifier.padding(horizontal = 3.dp)
+                .size(width = 4.dp, height = (height * factor).dp)
+                .background(accent, CircleShape),
+            )
+          }
+        }
+        Text(
+          text = "FEEL EVERY BEAT",
+          modifier = Modifier.padding(top = 12.dp),
+          color = Color.White.copy(alpha = 0.75f),
+          fontSize = 11.sp,
+          letterSpacing = 2.sp,
+        )
+      }
     }
   }
 
@@ -702,7 +792,7 @@ class MainActivity : ComponentActivity() {
       }
     }
 
-    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
     val isSystemInDarkTheme = isSystemInDarkTheme()
     val useDarkTheme =
       remember(darkTheme, isSystemInDarkTheme) {
@@ -711,7 +801,7 @@ class MainActivity : ComponentActivity() {
 
     LaunchedEffect(useDarkTheme) { setSystemBarAppearance(useDarkTheme) }
 
-    val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = false)
+    val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = true)
     val pureBlack = remember(pureBlackEnabled, useDarkTheme) { pureBlackEnabled && useDarkTheme }
     val isMonochrome by rememberPreference(IsMonochromeThemeKey, defaultValue = false)
 
@@ -938,7 +1028,7 @@ class MainActivity : ComponentActivity() {
             label = "navBarHeight",
           )
 
-        val (useFloatingNavBar) = rememberPreference(UseFloatingNavBarKey, defaultValue = false)
+        val (useFloatingNavBar) = rememberPreference(UseFloatingNavBarKey, defaultValue = true)
         val floatingNavBarScrollConnection =
           rememberFloatingTabBarScrollConnection(scrollThreshold = 20.dp)
         val isDefaultNavCollapsed =
@@ -1200,7 +1290,7 @@ class MainActivity : ComponentActivity() {
 
         val currentTitle =
           when (navBackStackEntry?.destination?.route) {
-            Screens.Home.route -> "Echo Music"
+            Screens.Home.route -> "ZW MUSIC"
             Screens.Search.route -> stringResource(R.string.search)
             Screens.Library.route -> stringResource(R.string.filter_library)
             Screens.ListenTogether.route -> stringResource(R.string.together)
@@ -1216,7 +1306,7 @@ class MainActivity : ComponentActivity() {
         val baseBg = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
 
         val (liquidGlassGlobalEnabled) =
-          rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = false)
+          rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = true)
         val (liquidGlassVibrancy) = rememberPreference(LiquidGlassVibrancyKey, defaultValue = 1f)
         val (liquidGlassBlurRadius) =
           rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 8f)
@@ -1347,6 +1437,8 @@ class MainActivity : ComponentActivity() {
                     title = {
                       Text(
                         text = currentTitle,
+                        color = if (currentRoute == Screens.Home.route) MaterialTheme.colorScheme.primary
+                          else MaterialTheme.colorScheme.onSurface,
                         style =
                           MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
@@ -1408,7 +1500,7 @@ class MainActivity : ComponentActivity() {
                           modifier = Modifier.size(34.dp),
                           contentAlignment = Alignment.Center,
                         ) {
-                          // Light Red Story / Wrapped Ring with slight gentle animation
+                          // Follow the currently selected theme accent.
                           Box(
                             modifier =
                               Modifier.fillMaxSize()
@@ -1418,11 +1510,11 @@ class MainActivity : ComponentActivity() {
                                   brush =
                                     Brush.sweepGradient(
                                       listOf(
-                                        Color(0xFFFF5252).copy(alpha = profileRingAlpha),
-                                        Color(0xFFFF7A8A).copy(alpha = profileRingAlpha * 0.85f),
-                                        Color(0xFFFF8E9E).copy(alpha = profileRingAlpha),
-                                        Color(0xFFFF6B6B).copy(alpha = profileRingAlpha * 0.9f),
-                                        Color(0xFFFF5252).copy(alpha = profileRingAlpha),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = profileRingAlpha),
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = profileRingAlpha * 0.85f),
+                                        MaterialTheme.colorScheme.tertiary.copy(alpha = profileRingAlpha),
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = profileRingAlpha * 0.9f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = profileRingAlpha),
                                       ),
                                     ),
                                   shape = CircleShape,
@@ -1448,8 +1540,12 @@ class MainActivity : ComponentActivity() {
                     scrollBehavior = topAppBarScrollBehavior,
                     colors =
                       TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        containerColor = MaterialTheme.colorScheme.surface.copy(
+                          alpha = if (liquidGlassGlobalEnabled) 0.78f else 1f,
+                        ),
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(
+                          alpha = if (liquidGlassGlobalEnabled) 0.88f else 1f,
+                        ),
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
                         actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
