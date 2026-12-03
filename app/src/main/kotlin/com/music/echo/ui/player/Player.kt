@@ -194,6 +194,8 @@ import echo.music.iad1tya.constants.EnableLyricsThumbnailPlayPauseKey
 import echo.music.iad1tya.constants.HidePlayerThumbnailKey
 import echo.music.iad1tya.constants.HideStatusBarOnFullscreenKey
 import echo.music.iad1tya.constants.KeepScreenOn
+import echo.music.iad1tya.constants.LiquidGlassGlobalEnabledKey
+import echo.music.iad1tya.constants.LiquidGlassPlayerEnabledKey
 import echo.music.iad1tya.constants.MusicFlowEnabledKey
 import echo.music.iad1tya.constants.PlayerBackgroundStyle
 import echo.music.iad1tya.constants.PlayerBackgroundStyleKey
@@ -346,14 +348,21 @@ fun BottomSheetPlayer(
   val playerBackgroundPref by
     rememberEnumPreference(
       key = PlayerBackgroundStyleKey,
-      defaultValue = PlayerBackgroundStyle.GRADIENT,
+      defaultValue = PlayerBackgroundStyle.LIQUID_GLASS,
     )
-  val playerBackground = playerBackgroundPref
+  val zwGlassGlobal by rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = true)
+  val zwGlassPlayer by rememberPreference(LiquidGlassPlayerEnabledKey, defaultValue = true)
+  val zwGlassEnabled = zwGlassGlobal && zwGlassPlayer
+  val playerBackground =
+    if (!zwGlassEnabled && playerBackgroundPref == PlayerBackgroundStyle.LIQUID_GLASS) {
+      PlayerBackgroundStyle.DEFAULT
+    } else playerBackgroundPref
+  val zwAccent = MaterialTheme.colorScheme.primary
   val playerButtonsStyle by
-    rememberEnumPreference(key = PlayerButtonsStyleKey, defaultValue = PlayerButtonsStyle.DEFAULT)
+    rememberEnumPreference(key = PlayerButtonsStyleKey, defaultValue = PlayerButtonsStyle.PRIMARY)
 
   val isSystemInDarkTheme = isSystemInDarkTheme()
-  val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+  val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
   val useDarkTheme =
     remember(darkTheme, isSystemInDarkTheme) {
       if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
@@ -477,6 +486,7 @@ fun BottomSheetPlayer(
               PlayerBackgroundStyle.GLOW_ANIMATED,
               PlayerBackgroundStyle.APPLE_MUSIC,
               PlayerBackgroundStyle.LIVE_MESH,
+              PlayerBackgroundStyle.LIQUID_GLASS,
             )
       ) {
         insetsController.isAppearanceLightStatusBars = isTopLight
@@ -555,6 +565,20 @@ fun BottomSheetPlayer(
       isLanRemote -> lanRemotePlaying
       else -> isPlaying
     }
+
+  // Subtle artwork depth animation. Stop it for reduced-data mode or collapsed player.
+  val zwTilt by animateFloatAsState(
+    targetValue =
+      if (zwGlassEnabled && !dataSaverEnabled && state.isExpanded &&
+        effectiveIsPlaying && !isEpisode && !enableCanvas) 2.5f else 0f,
+    animationSpec = tween(durationMillis = 650),
+    label = "ZWArtworkTilt",
+  )
+  val zwArtScale by animateFloatAsState(
+    targetValue = if (zwTilt != 0f) 0.96f else 1f,
+    animationSpec = tween(durationMillis = 650),
+    label = "ZWArtworkDepth",
+  )
 
   val positionState = remember { mutableLongStateOf(0L) }
   val durationState = remember { mutableLongStateOf(0L) }
@@ -1632,7 +1656,11 @@ fun BottomSheetPlayer(
                       Modifier.fillMaxSize()
                         .background(
                           Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f)),
+                            listOf(
+                              zwAccent.copy(alpha = 0.14f),
+                              Color.Transparent,
+                              Color.Black.copy(alpha = 0.35f),
+                            ),
                           ),
                         ),
                   )
@@ -3055,7 +3083,19 @@ fun BottomSheetPlayer(
                     contentColor = iconButtonColor,
                   ),
                 modifier =
-                  Modifier.size(mainButtonSize).graphicsLayer {
+                  Modifier.size(mainButtonSize)
+                    .then(
+                      if (zwGlassEnabled) Modifier.drawWithCache {
+                        val glowRadius = size.minDimension * 0.72f
+                        val glow = Brush.radialGradient(
+                          colors = listOf(zwAccent.copy(alpha = 0.55f), Color.Transparent),
+                          center = Offset(size.width / 2f, size.height / 2f),
+                          radius = glowRadius,
+                        )
+                        onDrawBehind { drawCircle(brush = glow, radius = glowRadius) }
+                      } else Modifier,
+                    )
+                    .graphicsLayer {
                     scaleX = playPauseScale
                     scaleY = playPauseScale
                   },
@@ -3439,7 +3479,12 @@ fun BottomSheetPlayer(
               } else {
                 Thumbnail(
                   sliderPositionProvider = sliderPositionProvider,
-                  modifier = Modifier.fillMaxSize().animateContentSize(),
+                  modifier = Modifier.fillMaxSize().animateContentSize().graphicsLayer {
+                    rotationY = zwTilt
+                    scaleX = zwArtScale
+                    scaleY = zwArtScale
+                    cameraDistance = 24f * this.density
+                  },
                   isPlayerExpanded = isExpandedProvider,
                   isLandscape = true,
                   isListenTogetherGuest = isListenTogetherGuest,
@@ -3544,7 +3589,13 @@ fun BottomSheetPlayer(
                 Thumbnail(
                   sliderPositionProvider = sliderPositionProvider,
                   modifier =
-                    Modifier.fillMaxSize().nestedScroll(state.preUpPostDownNestedScrollConnection),
+                    Modifier.fillMaxSize().nestedScroll(state.preUpPostDownNestedScrollConnection)
+                      .graphicsLayer {
+                        rotationY = zwTilt
+                        scaleX = zwArtScale
+                        scaleY = zwArtScale
+                        cameraDistance = 24f * this.density
+                      },
                   isPlayerExpanded = isExpandedProvider,
                   isListenTogetherGuest = isListenTogetherGuest,
                 )
@@ -3908,8 +3959,15 @@ fun PlayerTopPill(
   // Frosted translucent glass styling: optimal blend with background media and maximum readability
   val pillContentColor = Color.White
   val pillContainerColor = Color.Black.copy(alpha = if (isLightBackground) 0.38f else 0.34f)
-  val pillBorderColor = Color.White.copy(alpha = 0.18f)
-  val selectedBgColor = Color.White.copy(alpha = 0.22f)
+  val glassEnabled by rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = true)
+  val playerGlassEnabled by rememberPreference(LiquidGlassPlayerEnabledKey, defaultValue = true)
+  val accent = MaterialTheme.colorScheme.primary
+  val pillBorderColor =
+    if (glassEnabled && playerGlassEnabled) accent.copy(alpha = 0.48f)
+    else Color.White.copy(alpha = 0.18f)
+  val selectedBgColor =
+    if (glassEnabled && playerGlassEnabled) accent.copy(alpha = 0.28f)
+    else Color.White.copy(alpha = 0.22f)
   val unselectedContentColor = Color.White.copy(alpha = 0.72f)
 
   Surface(
