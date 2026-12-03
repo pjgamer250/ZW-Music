@@ -3,6 +3,7 @@ package echo.music.iad1tya.ui.player
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -10,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -82,6 +85,8 @@ import echo.music.iad1tya.constants.CanvasThumbnailAnimationKey
 import echo.music.iad1tya.constants.CropAlbumArtKey
 import echo.music.iad1tya.constants.DataSaverEnabledKey
 import echo.music.iad1tya.constants.HidePlayerThumbnailKey
+import echo.music.iad1tya.constants.LiquidGlassGlobalEnabledKey
+import echo.music.iad1tya.constants.LiquidGlassPlayerEnabledKey
 import echo.music.iad1tya.constants.PlayerBackgroundStyle
 import echo.music.iad1tya.constants.PlayerBackgroundStyleKey
 import echo.music.iad1tya.constants.PlayerHorizontalPadding
@@ -274,10 +279,16 @@ fun Thumbnail(
   val playerBackgroundPref by
     rememberEnumPreference(
       key = PlayerBackgroundStyleKey,
-      defaultValue = PlayerBackgroundStyle.GRADIENT,
+      defaultValue = PlayerBackgroundStyle.LIQUID_GLASS,
     )
   val isLocalMedia = mediaMetadata?.id?.isLocalMediaId() == true
-  val playerBackground = playerBackgroundPref
+  val zwGlassGlobal by rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = true)
+  val zwGlassPlayer by rememberPreference(LiquidGlassPlayerEnabledKey, defaultValue = true)
+  val zwGlassEnabled = zwGlassGlobal && zwGlassPlayer
+  val playerBackground =
+    if (!zwGlassEnabled && playerBackgroundPref == PlayerBackgroundStyle.LIQUID_GLASS) {
+      PlayerBackgroundStyle.DEFAULT
+    } else playerBackgroundPref
   val thumbnailCornerRadius by rememberPreference(ThumbnailCornerRadiusKey, defaultValue = 3f)
 
   val textBackgroundColor = getTextColor(playerBackground)
@@ -570,6 +581,20 @@ private fun ThumbnailItem(
     rememberPreference(CanvasThumbnailAnimationKey, defaultValue = false)
   val canvasThumbnailAnimation = if (dataSaverEnabled) false else canvasThumbnailAnimationPref
 
+  // ZW MUSIC: use the selected theme and existing glass preferences.
+  val zwGlassGlobal by rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = true)
+  val zwGlassPlayer by rememberPreference(LiquidGlassPlayerEnabledKey, defaultValue = true)
+  val zwGlassEnabled = zwGlassGlobal && zwGlassPlayer && !hidePlayerThumbnail
+  val zwAccent = MaterialTheme.colorScheme.primary
+  val zwArtworkShape =
+    if (rotatingThumbnail) MaterialShapes.Clover8Leaf.toShape()
+    else RoundedCornerShape(dimensions.cornerRadius)
+  val zwGlow by animateFloatAsState(
+    targetValue = if (zwGlassEnabled && isPlaying && isCurrentItem && !dataSaverEnabled) 0.65f else 0.24f,
+    animationSpec = tween(500),
+    label = "ZWArtworkGlow",
+  )
+
   Box(
     modifier =
       modifier
@@ -595,6 +620,12 @@ private fun ThumbnailItem(
             scaleX = targetScale
             scaleY = targetScale
             alpha = androidx.compose.ui.util.lerp(1f, 0.3f, fraction)
+            // Perspective during a swipe only; Player.kt already supplies the idle tilt.
+            rotationY = if (zwGlassEnabled && !dataSaverEnabled && !rotatingThumbnail) {
+              ((itemCenter - center) / visibleItem.size.width.toFloat().coerceAtLeast(1f))
+                .coerceIn(-1f, 1f) * -12f
+            } else 0f
+            cameraDistance = 24f * density
           }
         }
         .pointerInput(Unit) {
@@ -640,12 +671,22 @@ private fun ThumbnailItem(
       modifier =
         Modifier.size(dimensions.thumbnailSize)
           .graphicsLayer { rotationZ = rotation }
-          .clip(
-            if (rotatingThumbnail) {
-              MaterialShapes.Clover8Leaf.toShape()
-            } else {
-              RoundedCornerShape(dimensions.cornerRadius)
-            },
+          .clip(zwArtworkShape)
+          .then(
+            if (zwGlassEnabled) {
+              Modifier.border(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(
+                  listOf(
+                    Color.White.copy(alpha = zwGlow * 0.6f),
+                    zwAccent.copy(alpha = zwGlow),
+                    Color.Transparent,
+                    zwAccent.copy(alpha = zwGlow * 0.75f),
+                  ),
+                ),
+                shape = zwArtworkShape,
+              )
+            } else Modifier,
           )
           .graphicsLayer { rotationZ = -rotation },
     ) {
